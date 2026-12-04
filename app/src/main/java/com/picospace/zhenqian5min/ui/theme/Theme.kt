@@ -27,4 +27,13 @@ object AppColors {
 
     /** 警示 · 仅用于异常，不用于常规操作 */
     val Warning = Color(0xFFB84A3A)
+
+    /** 面板外框 · 非激活时的细边框 */
+    val PanelBorder = Color(0xFFE7E1D6)
+
+    /** 分区底色 · 轻量卡片底 */
+    val SectionSurface = Color(0xFFF5F1E8)
+
+    /** 完成态 · 柔和青绿（配合 ✓ 图标，不单独依赖颜色） */
+    val Success = Color(0xFF4E9A7A)
 }

@@ -202,13 +202,25 @@ fun HomeStage() {
         },
         attachments = {
             AttachmentPanel(FRONT_ID, size = IntSize(960, 640)) {
-                QuestionsPanelContent(questions, onArchive = state::archiveQuestion)
+                QuestionsPanelContent(
+                    questions = questions,
+                    focused = focus == PanelFocus.FRONT,
+                    onArchive = state::archiveQuestion,
+                )
             }
             AttachmentPanel(LEFT_ID, size = IntSize(800, 570)) {
-                HealthPanelContent(state.growth, state.medications, state.vaccine)
+                HealthPanelContent(
+                    growth = state.growth,
+                    medications = state.medications,
+                    vaccine = state.vaccine,
+                    focused = focus == PanelFocus.LEFT,
+                )
             }
             AttachmentPanel(RIGHT_ID, size = IntSize(800, 570)) {
-                ComfortPanelContent(audioState)
+                ComfortPanelContent(
+                    audioState = audioState,
+                    focused = focus == PanelFocus.RIGHT,
+                )
             }
         },
     )
