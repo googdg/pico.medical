@@ -28,6 +28,7 @@ data class MedicationItem(
     val id: String,
     val name: String,
     val schedule: String,
+    val dose: String = "",
     val note: String,
 )
 

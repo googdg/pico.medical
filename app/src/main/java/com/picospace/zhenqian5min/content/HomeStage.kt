@@ -56,9 +56,9 @@ private const val FOCUS_EXIT_DEG = 35f
 private const val FOCUSED_SCALE = 1.05f
 private const val UNFOCUSED_SCALE = 0.95f
 
-// Tripo 3D 安抚模型（GLB，位于右侧安抚面板前方，悬浮并轻微浮动）
-private val COMFORT_MODEL_POS = Vector3(1.05f, 1.15f, -0.85f)
-private const val COMFORT_MODEL_SCALE = 0.35f
+// Tripo 3D 安抚模型（GLB，位于右侧安抚面板右下方，悬浮并轻微浮动）
+private val COMFORT_MODEL_POS = Vector3(1.3f, 1.22f, -0.72f)
+private const val COMFORT_MODEL_SCALE = 0.32f
 private const val COMFORT_MODEL_ASSET = "asset://model/comfort_glb.glb"
 
 // 3D 模型逐帧动画状态（非 Compose 状态，避免 update 中写入触发重组）
@@ -261,5 +261,6 @@ private fun faceOriginYaw(pos: Vector3): Float {
     if (len < 1e-4f) return 0f
     val nx = dx / len
     val nz = dz / len
-    return atan2(-nx, -nz)
+    // Tripo 导出模型默认「脸」朝 +Z，绕 Y 轴使正面朝向原点（相机）
+    return atan2(nx, nz)
 }

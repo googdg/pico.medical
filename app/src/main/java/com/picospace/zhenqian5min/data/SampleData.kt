@@ -54,20 +54,22 @@ object SampleData {
     val medications: List<MedicationItem> = listOf(
         MedicationItem(
             id = "m1",
-            name = "退热糖浆（示例）",
+            name = "退热糖浆",
             schedule = "发热时 · 按需",
+            dose = "5 ml / 次",
             note = "虚构示例，不构成用药建议",
         ),
         MedicationItem(
             id = "m2",
-            name = "雾化吸入液（示例）",
+            name = "雾化吸入液",
             schedule = "每日 2 次",
+            dose = "2.5 ml / 次",
             note = "虚构示例，不构成用药建议",
         ),
     )
 
     val vaccine: VaccineRecord = VaccineRecord(
         nextDate = "2026-12-20",
-        vaccineName = "流感疫苗（示例）",
+        vaccineName = "流感疫苗",
     )
 }

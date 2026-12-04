@@ -16,7 +16,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -44,7 +46,7 @@ import com.picospace.zhenqian5min.ui.components.PanelSurface
 import com.picospace.zhenqian5min.ui.theme.AppColors
 
 /**
- * 「今日三问」面板：3 张纵向问题卡 + 右侧常驻「已问」归档区。
+ * 「今日三问」面板：3 张纵向问题卡 + 右侧常驻「已问」归档槽。
  * 待问卡可向右拖拽归档；拖拽时卡片跟手位移，区外释放回弹，区内释放完成归档。
  */
 @Composable
@@ -55,16 +57,16 @@ fun QuestionsPanelContent(
     modifier: Modifier = Modifier,
 ) {
     val askedCount = questions.count { it.state == QuestionState.ASKED }
-    val allAsked = questions.all { it.state == QuestionState.ASKED }
+    val pendingCount = questions.count { it.state == QuestionState.PENDING }
     var draggingOverArchive by remember { mutableStateOf(false) }
 
-    PanelSurface(focused = focused, modifier = modifier.fillMaxSize()) {
-        Row(modifier = Modifier.fillMaxSize().padding(18.dp)) {
+    PanelSurface(focused = focused, accent = AppColors.FocusBorder, modifier = modifier.fillMaxSize()) {
+        Row(modifier = Modifier.fillMaxSize().padding(22.dp)) {
             Column(
                 modifier = Modifier.weight(1f).fillMaxHeight(),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                PanelHeader()
+                PanelHeader(pendingCount)
                 questions.forEach { card ->
                     QuestionCardItem(
                         card = card,
@@ -73,34 +75,47 @@ fun QuestionsPanelContent(
                         modifier = Modifier.weight(1f).fillMaxWidth(),
                     )
                 }
-                if (allAsked) DoneHint()
                 PanelFooter()
             }
             Spacer(Modifier.width(14.dp))
             ArchiveZone(
                 askedCount = askedCount,
                 active = draggingOverArchive,
-                modifier = Modifier.width(88.dp).fillMaxHeight(),
+                modifier = Modifier.width(132.dp).fillMaxHeight(),
             )
         }
     }
 }
 
 @Composable
-private fun PanelHeader() {
-    Column {
-        com.pico.spatial.ui.design.Text(
-            text = "今日三问",
-            color = AppColors.TextPrimary,
-            fontSize = 24.sp,
-            fontWeight = FontWeight.Bold,
-        )
-        Spacer(Modifier.height(2.dp))
-        com.pico.spatial.ui.design.Text(
-            text = "就诊前，把要问的 3 件事记下来",
-            color = AppColors.Muted,
-            fontSize = 12.sp,
-        )
+private fun PanelHeader(pendingCount: Int) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(modifier = Modifier.weight(1f)) {
+            com.pico.spatial.ui.design.Text(
+                text = "今日三问",
+                color = AppColors.TextPrimary,
+                fontSize = 26.sp,
+                fontWeight = FontWeight.Bold,
+            )
+            Spacer(Modifier.height(3.dp))
+            com.pico.spatial.ui.design.Text(
+                text = "就诊前，把要问的 3 件事记下来",
+                color = AppColors.TextSecondary,
+                fontSize = 13.sp,
+            )
+        }
+        Box(
+            modifier = Modifier
+                .background(AppColors.SectionSurface, RoundedCornerShape(18.dp))
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+        ) {
+            com.pico.spatial.ui.design.Text(
+                text = "待问 $pendingCount",
+                color = AppColors.TextSecondary,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+            )
+        }
     }
 }
 
@@ -148,18 +163,20 @@ private fun QuestionCardItem(
     val readyToDrop = dragging && dragX > thresholdPx
     LaunchedEffect(readyToDrop) { onDraggingOver(readyToDrop) }
 
+    val (accent, accentSoft) = tagPalette(card.tag)
+
     val cardBackground =
         when {
-            asked -> Color(0xFFEDF1F2)
-            readyToDrop -> AppColors.Success.copy(alpha = 0.16f)
-            dragging -> AppColors.FocusBorder.copy(alpha = 0.20f)
-            else -> AppColors.SectionSurface
+            asked -> Color(0xFFF0F3F2)
+            readyToDrop -> AppColors.SuccessSoft
+            dragging -> accentSoft
+            else -> Color.White
         }
     val cardBorder =
         when {
-            asked -> Color.Transparent
+            asked -> Color(0xFFE0E6E5)
             readyToDrop -> AppColors.Success
-            dragging -> AppColors.FocusBorder
+            dragging -> accent
             else -> AppColors.PanelBorder
         }
     val titleColor = if (asked) AppColors.Muted else AppColors.TextPrimary
@@ -167,9 +184,15 @@ private fun QuestionCardItem(
     Box(
         modifier = modifier
             .zIndex(if (dragging) 1f else 0f)
-            .graphicsLayer { translationX = animatedX }
-            .background(cardBackground, RoundedCornerShape(16.dp))
-            .border(1.5.dp, cardBorder, RoundedCornerShape(16.dp))
+            .graphicsLayer {
+                translationX = animatedX
+                if (dragging) {
+                    scaleX = 1.03f
+                    scaleY = 1.03f
+                }
+            }
+            .background(cardBackground, RoundedCornerShape(18.dp))
+            .border(1.5.dp, cardBorder, RoundedCornerShape(18.dp))
             .pointerInput(card.id) {
                 if (!asked) {
                     detectDragGestures(
@@ -196,114 +219,162 @@ private fun QuestionCardItem(
                     )
                 }
             }
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 14.dp, vertical = 12.dp),
         contentAlignment = Alignment.TopStart,
     ) {
-        Column(verticalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxSize()) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TagChip(card.tag, asked = asked)
-                if (asked) {
-                    Spacer(Modifier.width(8.dp))
-                    com.pico.spatial.ui.design.Text(
-                        text = "✓ 已问",
-                        color = AppColors.Success,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-            }
-            com.pico.spatial.ui.design.Text(
-                text = card.title,
-                color = titleColor,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Medium,
-            )
-        }
-        if (!asked) {
-            Box(modifier = Modifier.align(Alignment.BottomEnd).padding(2.dp)) {
+        Row(
+            modifier = Modifier.fillMaxSize(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            // 分类图标
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .background(if (asked) Color(0xFFE0E6E5) else accentSoft, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
                 com.pico.spatial.ui.design.Text(
-                    text =
-                        when {
-                            readyToDrop -> "松手归档 ✓"
-                            dragging -> "继续向右拖 →"
-                            else -> "→ 拖拽归档"
-                        },
-                    color = if (readyToDrop) AppColors.Success else if (dragging) AppColors.Accent else AppColors.Muted,
-                    fontSize = 12.sp,
+                    text = card.tag.take(1),
+                    color = if (asked) AppColors.Muted else accent,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                TagChip(card.tag, accent, accentSoft, asked)
+                Spacer(Modifier.height(6.dp))
+                com.pico.spatial.ui.design.Text(
+                    text = card.title,
+                    color = titleColor,
+                    fontSize = 17.sp,
                     fontWeight = FontWeight.Medium,
                 )
             }
+            if (asked) {
+                Spacer(Modifier.width(10.dp))
+                com.pico.spatial.ui.design.Text(
+                    text = "✓",
+                    color = AppColors.Success,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            } else {
+                Spacer(Modifier.width(10.dp))
+                DragHint(readyToDrop, dragging, accent)
+            }
         }
     }
 }
 
 @Composable
-private fun TagChip(tag: String, asked: Boolean) {
-    val bg = if (asked) Color(0xFFE7ECEE) else AppColors.Accent.copy(alpha = 0.16f)
-    val fg = if (asked) AppColors.Muted else AppColors.Accent
+private fun DragHint(readyToDrop: Boolean, dragging: Boolean, accent: Color) {
+    val text =
+        when {
+            readyToDrop -> "松手归档"
+            dragging -> "继续右拖"
+            else -> "右拖归档"
+        }
+    val fg = if (readyToDrop) AppColors.Success else if (dragging) accent else AppColors.Muted
     Box(
         modifier = Modifier
-            .background(bg, RoundedCornerShape(6.dp))
-            .padding(horizontal = 8.dp, vertical = 2.dp),
+            .background(fg.copy(alpha = 0.12f), RoundedCornerShape(12.dp))
+            .padding(horizontal = 9.dp, vertical = 4.dp),
     ) {
-        com.pico.spatial.ui.design.Text(text = tag, color = fg, fontSize = 12.sp)
+        com.pico.spatial.ui.design.Text(
+            text = text,
+            color = fg,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+        )
     }
 }
 
 @Composable
-private fun DoneHint() {
+private fun TagChip(tag: String, accent: Color, accentSoft: Color, asked: Boolean) {
     Box(
         modifier = Modifier
-            .fillMaxWidth()
-            .background(AppColors.Success.copy(alpha = 0.14f), RoundedCornerShape(12.dp))
-            .padding(vertical = 10.dp),
-        contentAlignment = Alignment.Center,
+            .background(if (asked) Color(0xFFE0E6E5) else accentSoft, RoundedCornerShape(6.dp))
+            .padding(horizontal = 7.dp, vertical = 2.dp),
     ) {
         com.pico.spatial.ui.design.Text(
-            text = "今日问题已整理 ✓",
-            color = AppColors.Success,
-            fontSize = 14.sp,
+            text = tag,
+            color = if (asked) AppColors.Muted else accent,
+            fontSize = 11.sp,
             fontWeight = FontWeight.Bold,
-            textAlign = TextAlign.Center,
         )
     }
 }
 
 @Composable
 private fun ArchiveZone(askedCount: Int, active: Boolean, modifier: Modifier = Modifier) {
+    val bg = if (active) AppColors.SuccessSoft else AppColors.SectionSurface
+    val border = if (active) AppColors.Success else AppColors.PanelBorder
     Box(
         modifier = modifier
-            .background(
-                if (active) AppColors.Success.copy(alpha = 0.16f) else AppColors.FocusBorder.copy(alpha = 0.10f),
-                RoundedCornerShape(14.dp),
-            )
-            .border(
-                if (active) 2.dp else 1.dp,
-                if (active) AppColors.Success else AppColors.FocusBorder.copy(alpha = 0.5f),
-                RoundedCornerShape(14.dp),
-            ),
+            .background(bg, RoundedCornerShape(18.dp))
+            .border(if (active) 2.dp else 1.dp, border, RoundedCornerShape(18.dp)),
         contentAlignment = Alignment.Center,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .background(
+                        if (active) AppColors.Success.copy(alpha = 0.16f) else AppColors.FocusBorder.copy(alpha = 0.16f),
+                        CircleShape,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                com.pico.spatial.ui.design.Text(
+                    text = if (active) "✓" else "⇥",
+                    color = if (active) AppColors.Success else AppColors.FocusBorder,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+            Spacer(Modifier.height(10.dp))
             com.pico.spatial.ui.design.Text(
-                text = if (active) "松手" else "已问",
-                color = if (active) AppColors.Success else AppColors.Muted,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
+                text = "已问",
+                color = AppColors.Muted,
+                fontSize = 12.sp,
             )
-            Spacer(Modifier.height(6.dp))
             com.pico.spatial.ui.design.Text(
                 text = "$askedCount / 3",
-                color = if (active) AppColors.Success else AppColors.TextPrimary,
-                fontSize = 20.sp,
+                color = AppColors.TextPrimary,
+                fontSize = 26.sp,
                 fontWeight = FontWeight.Bold,
             )
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(10.dp))
+            // 三个归档槽位指示
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                repeat(3) { i ->
+                    Box(
+                        modifier = Modifier
+                            .width(46.dp)
+                            .height(6.dp)
+                            .background(
+                                if (i < askedCount) AppColors.Success else AppColors.PanelBorder,
+                                RoundedCornerShape(3.dp),
+                            ),
+                    )
+                }
+            }
+            Spacer(Modifier.height(12.dp))
             com.pico.spatial.ui.design.Text(
-                text = "归档区",
-                color = AppColors.Muted,
-                fontSize = 10.sp,
+                text = if (active) "松手归档" else "拖到此处",
+                color = if (active) AppColors.Success else AppColors.Muted,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
             )
         }
     }
 }
+
+private fun tagPalette(tag: String): Pair<Color, Color> =
+    when (tag) {
+        "生长发育" -> AppColors.Growth to AppColors.GrowthSoft
+        "用药" -> AppColors.Med to AppColors.MedSoft
+        "疫苗" -> AppColors.Vaccine to AppColors.VaccineSoft
+        else -> AppColors.Accent to AppColors.MedSoft
+    }
