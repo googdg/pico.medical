@@ -1,0 +1,253 @@
+package com.picospace.zhenqian5min.content
+
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.IntSize
+import com.pico.spatial.core.ecs.Entity
+import com.pico.spatial.core.ecs.LoadType
+import com.pico.spatial.core.ecs.ObjectAudioComponent
+import com.pico.spatial.core.ecs.TransformComponent
+import com.pico.spatial.core.ecs.audio.AudioInterpolatorType
+import com.pico.spatial.core.ecs.audio.AudioPlayerController
+import com.pico.spatial.core.ecs.resource.AudioResource
+import com.pico.spatial.core.math.Quat
+import com.pico.spatial.core.math.Vector3
+import com.pico.spatial.tracking.hmd.HMDPose
+import com.pico.spatial.tracking.hmd.HMDTrackingData
+import com.pico.spatial.tracking.hmd.HMDTrackingProvider
+import com.pico.spatial.ui.foundation.content.SpatialView
+import com.picospace.zhenqian5min.feature.comfort.ComfortPanelContent
+import com.picospace.zhenqian5min.feature.health.HealthPanelContent
+import com.picospace.zhenqian5min.feature.questions.QuestionsPanelContent
+import com.picospace.zhenqian5min.model.AudioState
+import com.picospace.zhenqian5min.model.PanelFocus
+import com.picospace.zhenqian5min.state.AppStateHolder
+import kotlin.math.acos
+import kotlin.math.atan2
+import kotlin.math.sin
+import kotlin.math.sqrt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+
+// 面板附件 id
+private const val FRONT_ID = "panel_front"
+private const val LEFT_ID = "panel_left"
+private const val RIGHT_ID = "panel_right"
+
+// PRD §5.1 三面板空间方位（用户在前，前向为 -Z）
+private val FRONT_POS = Vector3(0f, 1.5f, -1.2f)
+private val LEFT_POS = Vector3(-0.9f, 1.35f, -0.6f)
+private val RIGHT_POS = Vector3(0.9f, 1.35f, -0.6f)
+
+// PRD §8.1 头部朝向滞回：25° 进入 / 35° 退出
+private const val FOCUS_ENTER_DEG = 25f
+private const val FOCUS_EXIT_DEG = 35f
+
+// PRD §8.1 激活 1.05× / 非激活 0.95×
+private const val FOCUSED_SCALE = 1.05f
+private const val UNFOCUSED_SCALE = 0.95f
+
+// Tripo 3D 安抚模型（GLB，位于右侧安抚面板前方，悬浮并轻微浮动）
+private val COMFORT_MODEL_POS = Vector3(1.05f, 1.15f, -0.85f)
+private const val COMFORT_MODEL_SCALE = 0.35f
+private const val COMFORT_MODEL_ASSET = "asset://model/comfort_glb.glb"
+
+// 3D 模型逐帧动画状态（非 Compose 状态，避免 update 中写入触发重组）
+private class ComfortModelAnimator {
+    var entity: Entity? = null
+    var added = false
+    var bobTime = 0f
+}
+
+@Composable
+fun HomeStage() {
+    val state = remember { AppStateHolder() }
+    val questions by state.questions.collectAsState()
+    val audioState by state.audioState.collectAsState()
+    val focus by state.panelFocus.collectAsState()
+
+    // 空间音频声源实体：挂在右侧安抚面板位置（不可见，只作声源）
+    val audioEntity = remember {
+        Entity().apply {
+            components.set(ObjectAudioComponent(volume = 0f))
+        }
+    }
+    var audioController by remember { mutableStateOf<AudioPlayerController?>(null) }
+
+    // Tripo 3D 安抚模型加载（GLB；不存在时回退到面板内 SoftOrb 光球）
+    val comfortAnimator = remember { ComfortModelAnimator() }
+    LaunchedEffect(Unit) {
+        val entity =
+            try {
+                withContext(Dispatchers.IO) { Entity.load(COMFORT_MODEL_ASSET) }
+            } catch (_: Exception) {
+                null
+            }
+        comfortAnimator.entity = entity
+    }
+
+    // 加载音频资源并 prepareAudio（仅一次）
+    LaunchedEffect(Unit) {
+        val resource =
+            withContext(Dispatchers.IO) {
+                AudioResource.load(
+                    "comfort_ambient",
+                    "asset://audio/comfort_ambient.wav",
+                    LoadType.FROM_ASSETS,
+                )
+            }
+        if (resource.valid) {
+            val controller = audioEntity.prepareAudio(resource)
+            controller.setLoop(true)
+            controller.setVolume(0f)
+            audioController = controller
+        }
+    }
+
+    // PRD §8.2 空间音频：右侧安抚激活 1s 淡入 / 转离 2s 淡出
+    LaunchedEffect(focus) {
+        when (focus) {
+            PanelFocus.RIGHT -> {
+                if (state.audioState.value != AudioState.PLAYING) {
+                    state.setAudioState(AudioState.FADING_IN)
+                    audioController?.let { ctrl ->
+                        if (!ctrl.isPlaying()) {
+                            ctrl.setVolume(0f)
+                            ctrl.play()
+                        }
+                        ctrl.fade(1.0f, 1000, AudioInterpolatorType.CUBIC)
+                    }
+                    delay(1000)
+                    state.setAudioState(AudioState.PLAYING)
+                }
+            }
+            else -> {
+                val current = state.audioState.value
+                if (current == AudioState.PLAYING || current == AudioState.FADING_IN) {
+                    state.setAudioState(AudioState.FADING_OUT)
+                    audioController?.fade(0f, 2000, AudioInterpolatorType.CUBIC)
+                    delay(2000)
+                    audioController?.stop()
+                    state.setAudioState(AudioState.STOPPED)
+                }
+            }
+        }
+    }
+
+    val hmdProvider = remember { HMDTrackingProvider() }
+    val hmdData by hmdProvider.dataFlow.collectAsState(
+        initial = HMDTrackingData(HMDPose(Vector3.ZERO, Quat.identity()), 0L)
+    )
+    DisposableEffect(hmdProvider) {
+        hmdProvider.start()
+        onDispose { hmdProvider.stop() }
+    }
+
+    SpatialView(
+        modifier = Modifier.fillMaxSize(),
+        initial = { content, attachments ->
+            attachments.entity(FRONT_ID)?.let { entity ->
+                entity.components[TransformComponent::class.java]?.setPosition(FRONT_POS)
+                content.addEntity(entity)
+            }
+            attachments.entity(LEFT_ID)?.let { entity ->
+                entity.components[TransformComponent::class.java]?.setPosition(LEFT_POS)
+                content.addEntity(entity)
+            }
+            attachments.entity(RIGHT_ID)?.let { entity ->
+                entity.components[TransformComponent::class.java]?.setPosition(RIGHT_POS)
+                content.addEntity(entity)
+            }
+            // 空间音频声源实体（右侧，无视觉）
+            audioEntity.components[TransformComponent::class.java]?.setPosition(RIGHT_POS)
+            content.addEntity(audioEntity)
+        },
+        update = { content, attachments ->
+            val newFocus = computeFocus(hmdData.hmdPose, state.panelFocus.value)
+            if (newFocus != state.panelFocus.value) {
+                state.setPanelFocus(newFocus)
+            }
+            applyFocusScale(attachments.entity(FRONT_ID), newFocus == PanelFocus.FRONT)
+            applyFocusScale(attachments.entity(LEFT_ID), newFocus == PanelFocus.LEFT)
+            applyFocusScale(attachments.entity(RIGHT_ID), newFocus == PanelFocus.RIGHT)
+
+            // Tripo 3D 安抚模型：加载完成后加入场景，之后做轻微上下浮动
+            val model = comfortAnimator.entity
+            if (model != null && !comfortAnimator.added) {
+                model.components[TransformComponent::class.java]?.apply {
+                    setPosition(COMFORT_MODEL_POS)
+                    setScaleVector(
+                        Vector3(COMFORT_MODEL_SCALE, COMFORT_MODEL_SCALE, COMFORT_MODEL_SCALE),
+                    )
+                    setQuaternion(Quat(Vector3(0f, 1f, 0f), faceOriginYaw(COMFORT_MODEL_POS)))
+                }
+                content.addEntity(model)
+                comfortAnimator.added = true
+            } else if (comfortAnimator.added) {
+                comfortAnimator.bobTime += 0.016f
+                val bob = sin(comfortAnimator.bobTime * 1.2f) * 0.02f
+                model?.components?.get(TransformComponent::class.java)?.setPosition(
+                    Vector3(COMFORT_MODEL_POS.x, COMFORT_MODEL_POS.y + bob, COMFORT_MODEL_POS.z),
+                )
+            }
+        },
+        attachments = {
+            AttachmentPanel(FRONT_ID, size = IntSize(960, 640)) {
+                QuestionsPanelContent(questions, onArchive = state::archiveQuestion)
+            }
+            AttachmentPanel(LEFT_ID, size = IntSize(800, 570)) {
+                HealthPanelContent(state.growth, state.medications, state.vaccine)
+            }
+            AttachmentPanel(RIGHT_ID, size = IntSize(800, 570)) {
+                ComfortPanelContent(audioState)
+            }
+        },
+    )
+}
+
+private fun applyFocusScale(entity: Entity?, focused: Boolean) {
+    val s = if (focused) FOCUSED_SCALE else UNFOCUSED_SCALE
+    entity?.components?.get(TransformComponent::class.java)?.setScaleVector(Vector3(s, s, s))
+}
+
+private fun computeFocus(pose: HMDPose, current: PanelFocus): PanelFocus {
+    val forward = pose.rotation.rotateVector(Vector3(0f, 0f, -1f)).normalize()
+    val angles = mapOf(
+        PanelFocus.FRONT to angleBetween(forward, pose.position, FRONT_POS),
+        PanelFocus.LEFT to angleBetween(forward, pose.position, LEFT_POS),
+        PanelFocus.RIGHT to angleBetween(forward, pose.position, RIGHT_POS),
+    )
+    val best = angles.minByOrNull { it.value } ?: return PanelFocus.NONE
+    val threshold = if (best.key == current) FOCUS_EXIT_DEG else FOCUS_ENTER_DEG
+    return if (best.value <= threshold) best.key else PanelFocus.NONE
+}
+
+private fun angleBetween(forward: Vector3, origin: Vector3, target: Vector3): Float {
+    val dx = target.x - origin.x
+    val dy = target.y - origin.y
+    val dz = target.z - origin.z
+    val len = sqrt(dx * dx + dy * dy + dz * dz)
+    if (len < 1e-4f) return 180f
+    val dot = (forward.x * dx + forward.y * dy + forward.z * dz) / len
+    return Math.toDegrees(acos(dot.coerceIn(-1f, 1f)).toDouble()).toFloat()
+}
+
+// 计算使模型（默认前向 -Z）绕 Y 轴旋转、面向原点（相机）的偏航角（弧度）
+private fun faceOriginYaw(pos: Vector3): Float {
+    val dx = -pos.x
+    val dz = -pos.z
+    val len = sqrt(dx * dx + dz * dz)
+    if (len < 1e-4f) return 0f
+    val nx = dx / len
+    val nz = dz / len
+    return atan2(-nx, -nz)
+}
