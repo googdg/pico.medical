@@ -10,6 +10,15 @@
 
 ---
 
+## 🎬 演示视频（30 秒）
+
+▶ [观看 30 秒完整演示](https://aka.doubaocdn.com/s/ulfUg3zqFK)
+
+- 片段 1 · 候诊室三面板环绕推近：https://aka.doubaocdn.com/s/YAGhXHJi1u
+- 片段 2 · 安抚光球呼吸回应：https://aka.doubaocdn.com/s/imNpb97VU4
+
+---
+
 ## ✨ 核心体验
 
 ### 一个儿科候诊室空间
@@ -107,6 +116,8 @@ adb shell am start -n com.picospace.zhenqian5min/.platform.LaunchActivity
 ```
 
 也可用 PICO CLI：`pico-cli doctor` 自检环境、`pico-cli project create` 创建骨架、`pico-cli emulator start` 启动模拟器。
+
+**📦 直接获取 APK**：构建产物位于 `app/build/outputs/apk/debug/app-debug.apk`（约 45MB）；也可从 [GitHub Releases](https://github.com/googdg/pico.medical/releases) 下载预编译包，无需本地构建即可安装体验。
 
 ## 🎨 设计规范（节选）
 
