@@ -13,12 +13,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.IntSize
 import com.pico.spatial.core.ecs.Entity
 import com.pico.spatial.core.ecs.GroundShadowComponent
+import com.pico.spatial.core.ecs.ImageBasedLightSource
 import com.pico.spatial.core.ecs.LoadType
 import com.pico.spatial.core.ecs.ObjectAudioComponent
+import com.pico.spatial.core.ecs.StageEnvironmentLightingComponent
 import com.pico.spatial.core.ecs.TransformComponent
 import com.pico.spatial.core.ecs.audio.AudioInterpolatorType
 import com.pico.spatial.core.ecs.audio.AudioPlayerController
 import com.pico.spatial.core.ecs.resource.AudioResource
+import com.pico.spatial.core.ecs.resource.TextureCreateOption
+import com.pico.spatial.core.ecs.resource.TextureEncoding
+import com.pico.spatial.core.ecs.resource.TextureResource
 import com.pico.spatial.core.math.Quat
 import com.pico.spatial.core.math.Vector3
 import com.pico.spatial.tracking.hmd.HMDPose
@@ -180,9 +185,43 @@ fun HomeStage() {
         onDispose { handProvider.stop() }
     }
 
+    // 儿科候诊室暖色环境：天空球背景 + IBL 环境光照
+    val skySphereEntity = remember { SkySphereEntity() }
+    val skyTexture =
+        remember {
+            TextureResource.load(
+                "Skybox/clinic_panorama.png",
+                option = TextureCreateOption().apply { textureEncoding = TextureEncoding.LINEAR },
+            )
+        }
+    val iblTexture =
+        remember {
+            TextureResource.load(
+                "IBL/museum_day_ibl.exr",
+                option = TextureCreateOption().apply { textureEncoding = TextureEncoding.LINEAR },
+            )
+        }
+    DisposableEffect(skySphereEntity, skyTexture, iblTexture) {
+        onDispose {
+            skySphereEntity.destroy()
+            skyTexture.close()
+            iblTexture.close()
+        }
+    }
+
     SpatialView(
         modifier = Modifier.fillMaxSize(),
         initial = { content, attachments ->
+            // 天空球 + 环境光照（儿科候诊室暖色）
+            skySphereEntity.setSkySphere(skyTexture)
+            skySphereEntity.components.set(
+                StageEnvironmentLightingComponent(
+                    ImageBasedLightSource.Single(iblTexture),
+                    0f,
+                )
+            )
+            content.addEntity(skySphereEntity)
+
             setupPanel(attachments.entity(FRONT_ID), FRONT_POS, 0f)?.let(content::addEntity)
             setupPanel(attachments.entity(LEFT_ID), LEFT_POS, SIDE_YAW_DEG)?.let(content::addEntity)
             setupPanel(attachments.entity(RIGHT_ID), RIGHT_POS, -SIDE_YAW_DEG)?.let(content::addEntity)
