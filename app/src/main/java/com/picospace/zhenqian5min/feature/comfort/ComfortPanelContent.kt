@@ -8,6 +8,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -48,6 +49,7 @@ fun ComfortPanelContent(
     audioState: AudioState,
     focused: Boolean,
     modifier: Modifier = Modifier,
+    responding: Boolean = false,
 ) {
     val active = audioState == AudioState.PLAYING || audioState == AudioState.FADING_IN
 
@@ -64,7 +66,7 @@ fun ComfortPanelContent(
                 fontWeight = FontWeight.Bold,
             )
             Spacer(Modifier.height(16.dp))
-            BreathingOrb(active = active)
+            BreathingOrb(active = active, responding = responding)
             Spacer(Modifier.height(18.dp))
             StatusPill(audioState)
             Spacer(Modifier.height(14.dp))
@@ -84,7 +86,7 @@ fun ComfortPanelContent(
 
 /** 多层同心呼吸环：外光晕 + 中环 + 核心，随呼吸节奏缩放 */
 @Composable
-private fun BreathingOrb(active: Boolean) {
+private fun BreathingOrb(active: Boolean, responding: Boolean) {
     val transition = rememberInfiniteTransition()
     val breath by transition.animateFloat(
         initialValue = 0.90f,
@@ -96,9 +98,13 @@ private fun BreathingOrb(active: Boolean) {
             ),
         label = "breath",
     )
-    val scale = if (active) breath else 0.94f
+    val baseScale = if (responding) 1.2f else 1f
+    val scale = if (active || responding) breath * baseScale else 0.94f
 
     Box(modifier = Modifier.size(150.dp), contentAlignment = Alignment.Center) {
+        if (responding) {
+            RespondingRipple()
+        }
         // 外光晕
         Box(
             modifier = Modifier
@@ -122,10 +128,10 @@ private fun BreathingOrb(active: Boolean) {
         )
         // 核心
         val coreGradient =
-            if (active) {
-                Brush.radialGradient(listOf(Color(0xFFF6B6C2), AppColors.Comfort))
-            } else {
-                Brush.radialGradient(listOf(Color(0xFFECE3E6), Color(0xFFD8C9CD)))
+            when {
+                responding -> Brush.radialGradient(listOf(Color(0xFFF9C2CE), Color(0xFFF28A9B)))
+                active -> Brush.radialGradient(listOf(Color(0xFFF6B6C2), AppColors.Comfort))
+                else -> Brush.radialGradient(listOf(Color(0xFFECE3E6), Color(0xFFD8C9CD)))
             }
         Box(
             modifier = Modifier
@@ -144,6 +150,33 @@ private fun BreathingOrb(active: Boolean) {
             )
         }
     }
+}
+
+/** 回应态扩散声波环：从光球中心向外扩散并渐隐，模拟「被触碰后回应」 */
+@Composable
+private fun RespondingRipple() {
+    val transition = rememberInfiniteTransition()
+    val ripple by transition.animateFloat(
+        initialValue = 0.6f,
+        targetValue = 1.5f,
+        animationSpec =
+            infiniteRepeatable(
+                animation = tween(durationMillis = 900, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+        label = "ripple",
+    )
+    val rippleAlpha = (1f - (ripple - 0.6f) / 0.9f).coerceIn(0f, 1f)
+    Box(
+        modifier = Modifier
+            .size(150.dp)
+            .graphicsLayer {
+                scaleX = ripple
+                scaleY = ripple
+                alpha = rippleAlpha
+            }
+            .border(2.dp, AppColors.Comfort, CircleShape),
+    )
 }
 
 /** 呼吸节奏波形：7 根竖条按正弦起伏 */

@@ -42,6 +42,9 @@ object AppColors {
     /** 面板非激活细边框 */
     val PanelBorder = Color(0xFFE6DFD2)
 
+    /** 面板玻璃厚度侧边色（模拟实体玻璃板的可见厚度） */
+    val PanelEdge = Color(0xFFD8CCB6)
+
     /** 轻量分区底色 */
     val SectionSurface = Color(0xFFF7F3EA)
 

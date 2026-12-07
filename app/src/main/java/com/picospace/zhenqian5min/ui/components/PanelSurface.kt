@@ -9,6 +9,11 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -22,10 +27,10 @@ import androidx.compose.ui.unit.dp
 import com.picospace.zhenqian5min.ui.theme.AppColors
 
 /**
- * 三块空间面板的统一「面板外壳」（产品级）：
- * - 暖白渐变实底 + 大圆角，保证在真实环境（VST）中高对比可读；
- * - 激活面板带柔和外发光描边（accent 语义色），非激活用细暖灰边框；
- * - 启动时 0.45s 淡入（PRD FR-01）。
+ * 三块空间面板的统一「磨砂玻璃」外壳（v0.3 空间感升级）：
+ * - 半透明暖白磨砂玻璃 + 顶部高光描边，让环境光透入，摆脱「纯白贴纸」；
+ * - 右下深色厚度边，模拟实体玻璃板的可见厚度；
+ * - 激活面板外发光增强，配合 HomeStage 的「向前浮出」形成体积感。
  */
 @Composable
 fun PanelSurface(
@@ -46,30 +51,55 @@ fun PanelSurface(
     )
 
     Box(modifier = modifier.alpha(alpha.value)) {
-        // 外发光层（略放大，在主面板后方形成柔和光晕）
+        // 1. 外发光层（激活时在面板后方形成柔和光晕）
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    scaleX = 1.014f
-                    scaleY = 1.014f
+                    scaleX = 1.022f
+                    scaleY = 1.022f
                 }
-                .background(accent.copy(alpha = 0.30f * glow), androidx.compose.foundation.shape.RoundedCornerShape(28.dp)),
+                .background(accent.copy(alpha = 0.38f * glow), RoundedCornerShape(30.dp)),
         )
-        // 主面板
+        // 2. 玻璃厚度底边：向右下偏移的深色层，露出「侧面厚度」
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .offset(x = 5.dp, y = 7.dp)
+                .background(AppColors.PanelEdge, RoundedCornerShape(26.dp)),
+        )
+        // 3. 磨砂玻璃主面板（半透明暖白渐变 + 高光描边）
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
-                    Brush.verticalGradient(listOf(AppColors.PanelTop, AppColors.PanelBottom)),
-                    androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
+                    Brush.verticalGradient(
+                        listOf(
+                            AppColors.PanelTop.copy(alpha = 0.93f),
+                            AppColors.PanelBottom.copy(alpha = 0.90f),
+                        ),
+                    ),
+                    RoundedCornerShape(26.dp),
                 )
                 .border(
-                    width = if (focused) 2.dp else 1.dp,
+                    width = if (focused) 2.dp else 1.2.dp,
                     color = if (focused) accent else AppColors.PanelBorder,
-                    shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
+                    shape = RoundedCornerShape(26.dp),
                 ),
-            content = content,
-        )
+        ) {
+            content()
+            // 顶部高光描边（玻璃上缘反光，覆盖在最上层）
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(2.dp)
+                    .padding(horizontal = 20.dp)
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(Color.Transparent, Color.White.copy(alpha = 0.85f), Color.Transparent),
+                        ),
+                    ),
+            )
+        }
     }
 }

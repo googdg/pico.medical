@@ -12,6 +12,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.IntSize
 import com.pico.spatial.core.ecs.Entity
+import com.pico.spatial.core.ecs.GroundShadowComponent
 import com.pico.spatial.core.ecs.LoadType
 import com.pico.spatial.core.ecs.ObjectAudioComponent
 import com.pico.spatial.core.ecs.TransformComponent
@@ -23,6 +24,9 @@ import com.pico.spatial.core.math.Vector3
 import com.pico.spatial.tracking.hmd.HMDPose
 import com.pico.spatial.tracking.hmd.HMDTrackingData
 import com.pico.spatial.tracking.hmd.HMDTrackingProvider
+import com.pico.spatial.tracking.hand.HandJoint
+import com.pico.spatial.tracking.hand.HandTrackingData
+import com.pico.spatial.tracking.hand.HandTrackingProvider
 import com.pico.spatial.ui.foundation.content.SpatialView
 import com.picospace.zhenqian5min.feature.comfort.ComfortPanelContent
 import com.picospace.zhenqian5min.feature.health.HealthPanelContent
@@ -43,18 +47,22 @@ private const val FRONT_ID = "panel_front"
 private const val LEFT_ID = "panel_left"
 private const val RIGHT_ID = "panel_right"
 
-// PRD §5.1 三面板空间方位（用户在前，前向为 -Z）
+// v0.3 空间感：正前 1.2m，左右 ±45°、0.9m（明显距离差，环绕而非并排）
 private val FRONT_POS = Vector3(0f, 1.5f, -1.2f)
-private val LEFT_POS = Vector3(-0.9f, 1.35f, -0.6f)
-private val RIGHT_POS = Vector3(0.9f, 1.35f, -0.6f)
+private val LEFT_POS = Vector3(-0.636f, 1.35f, -0.636f)
+private val RIGHT_POS = Vector3(0.636f, 1.35f, -0.636f)
+
+// 左右面板略微朝向中心（侧转，制造「环绕你」而非「贴墙」）
+private const val SIDE_YAW_DEG = 30f
 
 // PRD §8.1 头部朝向滞回：25° 进入 / 35° 退出
 private const val FOCUS_ENTER_DEG = 25f
 private const val FOCUS_EXIT_DEG = 35f
 
-// PRD §8.1 激活 1.05× / 非激活 0.95×
+// v0.3 激活 1.05× / 非激活 0.95×；激活向前浮出 15cm（体积感）
 private const val FOCUSED_SCALE = 1.05f
 private const val UNFOCUSED_SCALE = 0.95f
+private const val FOCUS_FLOAT_FORWARD = 0.15f
 
 // Tripo 3D 安抚模型（GLB，位于右侧安抚面板右下方，悬浮并轻微浮动）
 private val COMFORT_MODEL_POS = Vector3(1.3f, 1.22f, -0.72f)
@@ -66,6 +74,12 @@ private class ComfortModelAnimator {
     var entity: Entity? = null
     var added = false
     var bobTime = 0f
+}
+
+// 面板焦点位姿逐帧插值（非 Compose 状态，避免 update 中写入触发重组）
+private class PanelPoseAnimator {
+    var scale = UNFOCUSED_SCALE
+    var floatForward = 0f
 }
 
 @Composable
@@ -85,6 +99,9 @@ fun HomeStage() {
 
     // Tripo 3D 安抚模型加载（GLB；不存在时回退到面板内 SoftOrb 光球）
     val comfortAnimator = remember { ComfortModelAnimator() }
+    val frontPose = remember { PanelPoseAnimator() }
+    val leftPose = remember { PanelPoseAnimator() }
+    val rightPose = remember { PanelPoseAnimator() }
     LaunchedEffect(Unit) {
         val entity =
             try {
@@ -152,21 +169,23 @@ fun HomeStage() {
         onDispose { hmdProvider.stop() }
     }
 
+    // 手部追踪：手靠近安抚光球 → 触发回应态（第二记忆点）
+    var comfortResponding by remember { mutableStateOf(false) }
+    val handProvider = remember { HandTrackingProvider() }
+    val handData by handProvider.dataFlow.collectAsState(
+        initial = HandTrackingData(null, null, 0L)
+    )
+    DisposableEffect(handProvider) {
+        handProvider.start()
+        onDispose { handProvider.stop() }
+    }
+
     SpatialView(
         modifier = Modifier.fillMaxSize(),
         initial = { content, attachments ->
-            attachments.entity(FRONT_ID)?.let { entity ->
-                entity.components[TransformComponent::class.java]?.setPosition(FRONT_POS)
-                content.addEntity(entity)
-            }
-            attachments.entity(LEFT_ID)?.let { entity ->
-                entity.components[TransformComponent::class.java]?.setPosition(LEFT_POS)
-                content.addEntity(entity)
-            }
-            attachments.entity(RIGHT_ID)?.let { entity ->
-                entity.components[TransformComponent::class.java]?.setPosition(RIGHT_POS)
-                content.addEntity(entity)
-            }
+            setupPanel(attachments.entity(FRONT_ID), FRONT_POS, 0f)?.let(content::addEntity)
+            setupPanel(attachments.entity(LEFT_ID), LEFT_POS, SIDE_YAW_DEG)?.let(content::addEntity)
+            setupPanel(attachments.entity(RIGHT_ID), RIGHT_POS, -SIDE_YAW_DEG)?.let(content::addEntity)
             // 空间音频声源实体（右侧，无视觉）
             audioEntity.components[TransformComponent::class.java]?.setPosition(RIGHT_POS)
             content.addEntity(audioEntity)
@@ -176,9 +195,15 @@ fun HomeStage() {
             if (newFocus != state.panelFocus.value) {
                 state.setPanelFocus(newFocus)
             }
-            applyFocusScale(attachments.entity(FRONT_ID), newFocus == PanelFocus.FRONT)
-            applyFocusScale(attachments.entity(LEFT_ID), newFocus == PanelFocus.LEFT)
-            applyFocusScale(attachments.entity(RIGHT_ID), newFocus == PanelFocus.RIGHT)
+            applyFocusPose(attachments.entity(FRONT_ID), newFocus == PanelFocus.FRONT, FRONT_POS, frontPose)
+            applyFocusPose(attachments.entity(LEFT_ID), newFocus == PanelFocus.LEFT, LEFT_POS, leftPose)
+            applyFocusPose(attachments.entity(RIGHT_ID), newFocus == PanelFocus.RIGHT, RIGHT_POS, rightPose)
+
+            // 手部接近安抚光球/模型 → 回应态
+            val near = isHandNear(handData, COMFORT_MODEL_POS, 0.35f)
+            if (near != comfortResponding) {
+                comfortResponding = near
+            }
 
             // Tripo 3D 安抚模型：加载完成后加入场景，之后做轻微上下浮动
             val model = comfortAnimator.entity
@@ -220,15 +245,34 @@ fun HomeStage() {
                 ComfortPanelContent(
                     audioState = audioState,
                     focused = focus == PanelFocus.RIGHT,
+                    responding = comfortResponding,
                 )
             }
         },
     )
 }
 
-private fun applyFocusScale(entity: Entity?, focused: Boolean) {
-    val s = if (focused) FOCUSED_SCALE else UNFOCUSED_SCALE
-    entity?.components?.get(TransformComponent::class.java)?.setScaleVector(Vector3(s, s, s))
+/** 设置面板初始位姿：位置 + 侧转 + 地面阴影 */
+private fun setupPanel(entity: Entity?, pos: Vector3, yawDeg: Float): Entity? {
+    entity ?: return null
+    val tc = entity.components[TransformComponent::class.java]
+    tc?.setPosition(pos)
+    if (yawDeg != 0f) {
+        tc?.setQuaternion(Quat(Vector3(0f, 1f, 0f), Math.toRadians(yawDeg.toDouble()).toFloat()))
+    }
+    entity.components.set(GroundShadowComponent(true, false))
+    return entity
+}
+
+/** 焦点位姿逐帧插值：缩放 + 向前浮出（平滑，避免跳变） */
+private fun applyFocusPose(entity: Entity?, focused: Boolean, basePos: Vector3, anim: PanelPoseAnimator) {
+    val tc = entity?.components?.get(TransformComponent::class.java) ?: return
+    val targetScale = if (focused) FOCUSED_SCALE else UNFOCUSED_SCALE
+    val targetFloat = if (focused) FOCUS_FLOAT_FORWARD else 0f
+    anim.scale += (targetScale - anim.scale) * 0.12f
+    anim.floatForward += (targetFloat - anim.floatForward) * 0.12f
+    tc.setScaleVector(Vector3(anim.scale, anim.scale, anim.scale))
+    tc.setPosition(Vector3(basePos.x, basePos.y, basePos.z + anim.floatForward))
 }
 
 private fun computeFocus(pose: HMDPose, current: PanelFocus): PanelFocus {
@@ -263,4 +307,19 @@ private fun faceOriginYaw(pos: Vector3): Float {
     val nz = dz / len
     // Tripo 导出模型默认「脸」朝 +Z，绕 Y 轴使正面朝向原点（相机）
     return atan2(nx, nz)
+}
+
+/** 任一手腕是否进入目标点的阈值半径（手部接近检测） */
+private fun isHandNear(data: HandTrackingData, target: Vector3, threshold: Float): Boolean {
+    val left = data.left?.joint(HandJoint.Index.WRIST)?.position
+    val right = data.right?.joint(HandJoint.Index.WRIST)?.position
+    return wristWithin(left, target, threshold) || wristWithin(right, target, threshold)
+}
+
+private fun wristWithin(pos: Vector3?, target: Vector3, threshold: Float): Boolean {
+    pos ?: return false
+    val dx = pos.x - target.x
+    val dy = pos.y - target.y
+    val dz = pos.z - target.z
+    return dx * dx + dy * dy + dz * dz < threshold * threshold
 }
